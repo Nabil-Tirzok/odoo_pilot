@@ -34,3 +34,8 @@ class ProvisioningStrategy(ABC):
     def set_custom_dns(self, company: str, custom_domain: str, **kwargs):
         """Set custom dns for a company"""
         raise NotImplementedError
+
+    @abstractmethod
+    def remove_custom_dns(self, company: str, custom_domain: str, **kwargs):
+        """Stop serving a company's custom domain"""
+        raise NotImplementedError

@@ -538,82 +538,105 @@ class SetupService:
         txn_id: str,
         server_id: int,
     ) -> None:
-        """Update DNS configuration for a company with custom domain."""
+        """Serve a company's custom domain (nginx, HTTPS, web.base.url)."""
+        SetupService._run_custom_domain(
+            ServiceType.DNS_SETUP, company, custom_domain, callback_url,
+            provision_type, txn_id, server_id,
+        )
+
+    @staticmethod
+    def remove_dns(
+        company: str,
+        custom_domain: str,
+        callback_url: str,
+        provision_type: ProvisionType,
+        txn_id: str,
+        server_id: int,
+    ) -> None:
+        """Stop serving a company's custom domain; it stays on its subdomain."""
+        SetupService._run_custom_domain(
+            ServiceType.DNS_REMOVE, company, custom_domain, callback_url,
+            provision_type, txn_id, server_id,
+        )
+
+    @staticmethod
+    def _run_custom_domain(
+        service_type: ServiceType,
+        company: str,
+        custom_domain: str,
+        callback_url: str,
+        provision_type: ProvisionType,
+        txn_id: str,
+        server_id: int,
+    ) -> None:
+        """
+        Shared flow of dns-setup / dns-remove: mark started, run the strategy,
+        store the outcome and call the portal back with 'DNS OK' or 'DNS failed'.
+        On failure the reason goes back in module_details {"error": ...}.
+        """
+        removing = service_type == ServiceType.DNS_REMOVE
         with service_operation(
             company=company,
             callback_url=callback_url,
-            service_type=ServiceType.DNS_SETUP,
+            service_type=service_type,
             txn_id=txn_id,
             get_fallback_status=lambda: DnsConfigureStatus.DNS_FAILED,
         ) as db:
             _validate_provision_type(provision_type, server_id)
             server = _get_server(db, server_id, company)
 
-            # Update DB to mark DNS operation started
-            now = datetime.now(app_config.app_zone_info)
             SetupService.update_status(
                 db=db,
                 company=company,
                 update_data=schemas.DBUpdateStatusPayload(
                     dns_setup_status=DnsConfigureStatus.DNS_INITIALIZING,
-                    dns_configure_started_at=now,
+                    dns_configure_started_at=datetime.now(app_config.app_zone_info),
                 ),
             )
-
-            # Notify operation started
             notify_status(
                 sub_domain=company,
                 status=DnsConfigureStatus.DNS_INITIALIZING.value,
                 callback_url=callback_url,
-                service_type=ServiceType.DNS_SETUP.value,
+                service_type=service_type.value,
             )
 
-            provisioned_service = provisioning_strategy.get_strategy(
+            strategy = provisioning_strategy.get_strategy(
                 provision_type=provision_type,
                 host=server.address,
             )
+            try:
+                if removing:
+                    result = strategy.remove_custom_dns(company=company, custom_domain=custom_domain)
+                else:
+                    result = strategy.set_custom_dns(company=company, custom_domain=custom_domain)
+            except Exception as exc:  # report the reason to the portal, not only "DNS failed"
+                logger.exception("%s %s for %s crashed", service_type.value, custom_domain, company)
+                result = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
 
-            result = provisioned_service.set_custom_dns(
-                company=company, custom_domain=custom_domain
+            ok = result.get("status") == "success"
+            setup_status = DnsConfigureStatus.DNS_OK if ok else DnsConfigureStatus.DNS_FAILED
+            update = schemas.DBUpdateStatusPayload(
+                dns_setup_status=setup_status,
+                dns_configure_completed_at=datetime.now(app_config.app_zone_info),
+                dns_setup_failure_message="" if ok else result.get("error"),
             )
+            if ok:
+                # dns-remove: "" clears the stored domain
+                update.dns = "" if removing else custom_domain
+            SetupService.update_status(db=db, company=company, update_data=update)
 
-            setup_status = None
-            # Handle operation result
-            if result.get("status") == "success":
-                setup_status = DnsConfigureStatus.DNS_OK
-                SetupService.update_status(
-                    db=db,
-                    company=company,
-                    update_data=schemas.DBUpdateStatusPayload(
-                        dns=custom_domain,
-                        dns_setup_status=setup_status,
-                        dns_configure_completed_at=datetime.now(
-                            app_config.app_zone_info
-                        ),
-                    ),
-                )
-            else:
-                setup_status = DnsConfigureStatus.DNS_FAILED
-                SetupService.update_status(
-                    db=db,
-                    company=company,
-                    update_data=schemas.DBUpdateStatusPayload(
-                        dns_setup_status=setup_status,
-                        dns_configure_completed_at=datetime.now(
-                            app_config.app_zone_info
-                        ),
-                        dns_setup_failure_message=result.get("error"),
-                    ),
-                )
-
-            # Notify success
             notify_status(
                 sub_domain=company,
                 status=setup_status.value,
                 callback_url=callback_url,
-                service_type=ServiceType.DNS_SETUP.value,
+                module_details=None if ok else {"error": result.get("error") or "unknown error"},
+                service_type=service_type.value,
             )
-            logger.info("Successfully updated DNS for %s to %s", company, custom_domain)
+            logger.info(
+                "%s %s for %s: %s (%s)",
+                service_type.value, custom_domain, company, setup_status.value,
+                "; ".join(result.get("steps") or []),
+            )
 
 
 # --- Helper Functions (Private) ---

@@ -90,10 +90,26 @@ class DBUpdateStatusPayload(BaseModel):
 
 
 class DnsSetupPayload(BaseModel):
+    """Body of dns-setup and dns-remove."""
+
     company_name: str
     custom_domain: str
     callback_url: str
     provision_type: ProvisionType
+
+    @field_validator("custom_domain")
+    @classmethod
+    def _valid_domain(cls, value: str) -> str:
+        # the domain ends up in nginx configs and shell commands: only a plain host name
+        from app.provision_policy.baremetal_provisioning.custom_domain import (
+            CustomDomainError,
+            validate_domain,
+        )
+
+        try:
+            return validate_domain(value)
+        except CustomDomainError as exc:
+            raise ValueError(str(exc)) from exc
 
 
 class BackupConfigPayload(BaseModel):
