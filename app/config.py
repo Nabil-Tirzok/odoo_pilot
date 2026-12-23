@@ -57,6 +57,20 @@ class Config:
         self.demo_ttl_minutes = int(os.getenv("DEMO_TTL_MINUTES", "1440"))
         self.base_domain = os.getenv("BASE_DOMAIN")
         self.url_base_scheme = os.getenv("URL_BASE_SCHEME")
+        # Custom domains (dns-setup / dns-remove), run on NGINX_HOST over SSH
+        self.custom_domain_https = os.getenv(
+            "CUSTOM_DOMAIN_HTTPS", "True"
+        ).lower() in ("true", "1", "yes")
+        self.certbot_command = os.getenv("CERTBOT_COMMAND", "sudo certbot")
+        self.certbot_email = os.getenv("CERTBOT_EMAIL", "")
+        self.certbot_webroot = os.getenv("CERTBOT_WEBROOT", "/var/www/letsencrypt")
+        self.letsencrypt_live_dir = os.getenv(
+            "LETSENCRYPT_LIVE_DIR", "/etc/letsencrypt/live"
+        )
+        self.nginx_test_command = os.getenv("NGINX_TEST_COMMAND", "nginx -t")
+        self.nginx_reload_command = os.getenv(
+            "NGINX_RELOAD_COMMAND", "sudo systemctl reload nginx"
+        )
         self.jwt_secret = str(os.getenv("JWT_SECRET"))
         self.log_directory = str(os.getenv("LOG_DIRECTORY"))
         self.backup_log_directory = str(os.getenv("BACKUP_LOG_DIRECTORY"))

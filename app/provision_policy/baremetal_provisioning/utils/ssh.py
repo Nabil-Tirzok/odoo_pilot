@@ -13,13 +13,18 @@ _logger = logging.getLogger(__name__)
 # ------------------------------------------------------------------
 
 def create_ssh_connection(host: str, user: str, ssh_key_path: str) -> paramiko.SSHClient:
-    """Create and return an SSH connection to the target host."""
+    """Create and return an SSH connection to the target host ("host" or "host:port")."""
     try:
+        port = 22
+        name, sep, maybe_port = host.rpartition(":")
+        if sep and maybe_port.isdigit() and ":" not in name:  # not an IPv6 address
+            host, port = name, int(maybe_port)
         key = paramiko.RSAKey.from_private_key_file(ssh_key_path)
         ssh = paramiko.SSHClient()
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         ssh.connect(
             host,
+            port=port,
             username=user,
             pkey=key,
             timeout=15,

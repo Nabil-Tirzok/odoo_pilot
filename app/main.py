@@ -394,22 +394,13 @@ def install_modules_endpoint(
     return Response(status_code=204)
 
 
-@app.post("/dns-setup", status_code=204, summary="Configure DNS for a setup")
-def configure_dns_endpoint(
-    payload: schemas.DnsSetupPayload,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(database.get_db),
-    _: dict = Depends(verify_jwt),
-):
-    """
-    Configure DNS for an existing setup.
-    """
+def _schedule_custom_domain(task, label, payload, background_tasks, db):
     txn_id = set_txn_id(TXNSource.API)
     company = payload.company_name.strip()
     callback_url = payload.callback_url.strip()
-    custom_domain = payload.custom_domain.strip()
+    custom_domain = payload.custom_domain
 
-    logger.info("DNS setup requested for company=%s", company)
+    logger.info("%s requested for company=%s domain=%s", label, company, custom_domain)
 
     # Verify company exists and has a server
     setup = crud.get_setup_by_company(db, company)
@@ -417,12 +408,9 @@ def configure_dns_endpoint(
         raise HTTPException(404, "Company setup not found")
     if not setup.server_id:
         raise HTTPException(400, "Setup has no associated server")
-    if not custom_domain:
-        raise HTTPException(400, "custom_domain is required")
 
-    # Schedule background DNS configuration task
     background_tasks.add_task(
-        services.SetupService.configure_dns,
+        task,
         company=company,
         server_id=setup.server_id,
         provision_type=ProvisionType(setup.provision_type),
@@ -430,6 +418,38 @@ def configure_dns_endpoint(
         callback_url=callback_url,
         custom_domain=custom_domain,
     )
-
-    logger.info("Scheduled DNS configuration for company=%s", company)
+    logger.info("Scheduled %s for company=%s", label, company)
     return Response(status_code=204)
+
+
+@app.post("/dns-setup", status_code=204, summary="Serve a custom domain for a setup")
+def configure_dns_endpoint(
+    payload: schemas.DnsSetupPayload,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(database.get_db),
+    _: dict = Depends(verify_jwt),
+):
+    """
+    Serve a customer's own domain for an existing setup: nginx config, HTTPS
+    certificate, web.base.url. The result comes back on callback_url
+    (service_type dns-setup, status 'DNS OK' / 'DNS failed').
+    """
+    return _schedule_custom_domain(
+        services.SetupService.configure_dns, "DNS setup", payload, background_tasks, db
+    )
+
+
+@app.post("/dns-remove", status_code=204, summary="Stop serving a custom domain")
+def remove_dns_endpoint(
+    payload: schemas.DnsSetupPayload,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(database.get_db),
+    _: dict = Depends(verify_jwt),
+):
+    """
+    Stop serving a setup's custom domain (nginx config, certificate) and set its
+    address back to the subdomain. Result on callback_url (service_type dns-remove).
+    """
+    return _schedule_custom_domain(
+        services.SetupService.remove_dns, "DNS removal", payload, background_tasks, db
+    )

@@ -37,6 +37,7 @@ class ServiceType(str, Enum):
     PROD_SETUP = "prod-setup"
     MODULE_INSTALL = "module-install"
     DNS_SETUP = "dns-setup"
+    DNS_REMOVE = "dns-remove"
     CLEANUP = "cleanup"
     CLONE = "clone"
 

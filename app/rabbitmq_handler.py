@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from app import crud, schemas, services
 from app.database import SessionLocal
-from app.enums import ProvisionType, SetupType, Status
+from app.enums import DnsConfigureStatus, ProvisionType, ServiceType, SetupType, Status
+from app.notify_odoo import notify_status
 from app.logging_config import set_txn_id, TXNSource
 
 logger = logging.getLogger(__name__)
@@ -50,6 +51,9 @@ class RabbitMQHandler:
                 elif action == "dns-setup":
                     payload = schemas.DnsSetupPayload(**payload_data)
                     RabbitMQHandler._handle_dns_setup(payload, db, txn_id)
+                elif action == "dns-remove":
+                    payload = schemas.DnsSetupPayload(**payload_data)
+                    RabbitMQHandler._handle_dns_setup(payload, db, txn_id, remove=True)
                 else:
                     logger.error(f"Unknown action: {action}")
             finally:
@@ -341,27 +345,37 @@ class RabbitMQHandler:
         payload: schemas.DnsSetupPayload,
         db: Session,
         txn_id: str,
+        remove: bool = False,
     ):
-        """Handle DNS setup from RabbitMQ."""
+        """Handle dns-setup / dns-remove from RabbitMQ."""
         company = payload.company_name.strip()
         callback_url = payload.callback_url.strip()
-        custom_domain = payload.custom_domain.strip()
+        custom_domain = payload.custom_domain
+        service_type = ServiceType.DNS_REMOVE if remove else ServiceType.DNS_SETUP
 
-        logger.info(f"RabbitMQ: DNS setup requested for company={company}")
+        logger.info(f"RabbitMQ: {service_type.value} requested for company={company}")
 
         setup = crud.get_setup_by_company(db, company)
+        problem = None
         if not setup:
-            logger.error(f"RabbitMQ: Company setup not found: {company}")
-            return
-        if not setup.server_id:
-            logger.error(f"RabbitMQ: Setup {company} has no associated server")
-            return
-        if not custom_domain:
-            logger.error("RabbitMQ: custom_domain is required")
+            problem = f"Company setup not found: {company}"
+        elif not setup.server_id:
+            problem = f"Setup {company} has no associated server"
+        if problem:
+            # tell the portal now instead of letting it wait for an answer
+            logger.error(f"RabbitMQ: {problem}")
+            notify_status(
+                sub_domain=company,
+                status=DnsConfigureStatus.DNS_FAILED.value,
+                callback_url=callback_url,
+                module_details={"error": problem},
+                service_type=service_type.value,
+            )
             return
 
+        task = services.SetupService.remove_dns if remove else services.SetupService.configure_dns
         _task_executor.submit(
-            services.SetupService.configure_dns,
+            task,
             company=company,
             server_id=setup.server_id,
             provision_type=ProvisionType(setup.provision_type),
@@ -370,4 +384,4 @@ class RabbitMQHandler:
             custom_domain=custom_domain,
         )
 
-        logger.info(f"RabbitMQ: Scheduled DNS configuration for company={company}")
+        logger.info(f"RabbitMQ: Scheduled {service_type.value} for company={company}")

@@ -88,3 +88,9 @@ class KubernetesStrategy(ProvisioningStrategy):
         set custom dns for a company
         """
         raise NotImplementedError
+
+    def remove_custom_dns(self, company: str, custom_domain: str, **kwargs):
+        """
+        remove a company's custom dns
+        """
+        raise NotImplementedError

@@ -87,8 +87,8 @@ def update_setup_status(
     if not db_setup:
         return None
 
-    if update_data.dns:
-        db_setup.dns = update_data.dns
+    if update_data.dns is not None:
+        db_setup.dns = update_data.dns or None  # "" clears it (dns-remove)
     if update_data.status:
         db_setup.status = update_data.status.value
     if update_data.started_at:

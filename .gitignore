@@ -85,3 +85,7 @@ k8s/generated/
 .terraform/
 pulumi/
 Pulumi.*.yaml
+
+# local settings and secrets
+.env
+venv310/

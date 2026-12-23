@@ -18,6 +18,7 @@ Configuration:
 from app.provision_policy.base_strategy import ProvisioningStrategy
 from app.config import config
 from app.provision_policy.baremetal_provisioning import baremetal
+from app.provision_policy.baremetal_provisioning import custom_domain as domain_ops
 
 
 class BareMetalStrategy(ProvisioningStrategy):
@@ -125,20 +126,30 @@ class BareMetalStrategy(ProvisioningStrategy):
 
     def set_custom_dns(self, company: str, custom_domain: str, **kwargs):
         """
-        Install new modules in a existing db
-
-        Args:
-            company (str): Company/sub-domain to install module
-            modules list(str): Modules list
+        Serve a company's custom domain: nginx config copied from the workspace's
+        config, HTTPS certificate (certbot), web.base.url.
 
         Returns:
-            dict: Result of the cloning, as returned by
-                  `baremetal.install_modules`.
+            dict: ``status`` 'success' or 'error' (with ``error``), as returned by
+                  `domain_ops.setup_custom_domain`.
         """
-        return baremetal.set_custom_domain(
+        return domain_ops.setup_custom_domain(
             company=company,
+            custom_domain=custom_domain,
             host=self.host,
             user=self.user,
             ssh_key_path=self.ssh_key_path,
+        )
+
+    def remove_custom_dns(self, company: str, custom_domain: str, **kwargs):
+        """
+        Stop serving a company's custom domain (nginx config, certificate) and set
+        web.base.url back to the subdomain.
+        """
+        return domain_ops.remove_custom_domain(
+            company=company,
             custom_domain=custom_domain,
+            host=self.host,
+            user=self.user,
+            ssh_key_path=self.ssh_key_path,
         )
