@@ -1,0 +1,14 @@
+# Dockerfile.setup
+
+FROM python:3.10-slim
+
+WORKDIR /app
+
+# Install pika for RabbitMQ
+RUN pip install pika
+
+# Copy setup script
+COPY scripts/rabbitmq_setup.py /app/
+
+# Run setup script
+CMD ["python", "-u", "rabbitmq_setup.py"]

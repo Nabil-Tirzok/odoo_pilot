@@ -1,0 +1,45 @@
+version: '3'
+
+services:
+  rabbitmq:
+    image: rabbitmq:management
+    container_name: rabbitmq
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-rabbit}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-rabbit@123}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmqctl", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - default
+    restart: unless-stopped
+
+  rabbitmq-setup:
+    build:
+      context: .
+      dockerfile: Dockerfile.rabbit.setup
+    container_name: rabbitmq-setup
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=${RABBITMQ_PORT:-5672}
+      - RABBITMQ_USER=${RABBITMQ_USER:-rabbit}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD:-rabbit@123}
+      - RABBITMQ_EXCHANGE=${RABBITMQ_EXCHANGE:-com.brilliantrocket.exchange}
+      - RABBITMQ_QUEUE=${RABBITMQ_QUEUE:-com.brilliantrocket.queue}
+      - RABBITMQ_ROUTING_KEY=${RABBITMQ_ROUTING_KEY:-com.brilliantrocket.routing}
+      - RABBITMQ_CONSUMER_THREADS=${RABBITMQ_CONSUMER_THREADS:-5}
+      - RABBITMQ_PREFETCH_COUNT=${RABBITMQ_PREFETCH_COUNT:-5}
+      - RABBITMQ_TASK_TIMEOUT=${RABBITMQ_TASK_TIMEOUT:-300}
+      - RABBITMQ_MAX_RETRIES=${RABBITMQ_MAX_RETRIES:-3}
+      - RABBITMQ_RETRY_DELAY=${RABBITMQ_RETRY_DELAY:-5}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - default
+    restart: "no"
